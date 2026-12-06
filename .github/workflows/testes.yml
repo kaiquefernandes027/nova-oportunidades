@@ -1,0 +1,42 @@
+name: Verificação do Nova Oportunidades
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-bookworm
+        env:
+          POSTGRES_USER: nova
+          POSTGRES_PASSWORD: nova-ci
+          POSTGRES_DB: nova_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nova -d nova_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      NOVA_TEST_DATABASE_URL: postgresql://nova:nova-ci@127.0.0.1:5432/nova_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run generate
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

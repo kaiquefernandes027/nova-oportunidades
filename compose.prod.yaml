@@ -1,0 +1,36 @@
+services:
+  api:
+    build:
+      context: .
+      target: api
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      API_PORT: 4310
+      TRUST_PROXY: "true"
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-2}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4310/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+  web:
+    build:
+      context: .
+      target: web
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+  operations:
+    profiles: ["operations"]
+    build:
+      context: .
+      target: operations
+    env_file: .env
+    environment:
+      NODE_ENV: production

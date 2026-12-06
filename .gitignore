@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-dev/
+apps/api/src/generated/
+.env
+.env.*
+!.env.example
+.local/
+test-results/
+playwright-report/
+coverage/
+*.tsbuildinfo

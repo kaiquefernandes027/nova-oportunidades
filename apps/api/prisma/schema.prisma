@@ -1,0 +1,430 @@
+generator client {
+  provider = "prisma-client"
+  output = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  WORKER
+  PROVIDER
+  INDIVIDUAL
+  BUSINESS
+  MODERATOR
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum PublicationStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  REJECTED
+  SUSPENDED
+  CLOSED
+  EXPIRED
+}
+
+enum OpportunityType {
+  JOB
+  GIG
+}
+
+enum PayUnit {
+  MONTH
+  HOUR
+  DAY
+  SERVICE
+}
+
+enum ApplicationChannel {
+  INTERNAL
+  EXTERNAL
+}
+
+enum PayDisclosure {
+  FIXED
+  RANGE
+  NEGOTIABLE
+  NOT_DISCLOSED
+}
+
+enum ApplicationStatus {
+  SUBMITTED
+  IN_REVIEW
+  CONTACT_REQUESTED
+  SELECTED
+  NOT_SELECTED
+  WITHDRAWN
+  CLOSED_WITHOUT_DECISION
+}
+
+enum RequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  COMPLETED_REPORTED
+}
+
+model User {
+  id                String            @id @default(uuid()) @db.Uuid
+  email             String            @unique
+  passwordHash      String
+  staffMfaCounter   BigInt?
+  displayName       String
+  verifiedAt        DateTime?         @db.Timestamptz
+  status            UserStatus        @default(ACTIVE)
+  createdAt         DateTime          @default(now()) @db.Timestamptz
+  updatedAt         DateTime          @updatedAt @db.Timestamptz
+  roles             UserRole[]
+  sessions          RefreshSession[]
+  emailTokens       EmailVerification[]
+  worker            WorkerProfile?
+  contractor        ContractorProfile?
+  provider          ProviderProfile?
+  opportunities     Opportunity[]
+  applications      Application[]
+  requests          ServiceRequest[]
+  notifications     Notification[]
+  favorite          Favorite[]
+  reports           Report[]
+  outcomes          Outcome[]
+  audit             AuditLog[]
+  moderation        ModerationAction[]
+  privacy           PrivacyRequest[]
+  media             Media[]
+  alerts            CategoryAlert[]
+  activity          Activity[]
+}
+
+model UserRole {
+  userId String @db.Uuid
+  role   Role
+  user   User   @relation(fields: [userId], references: [id])
+  @@id([userId, role])
+}
+
+model RefreshSession {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  familyId   String    @db.Uuid
+  staffVerified Boolean @default(false)
+  tokenHash  String    @unique
+  expiresAt  DateTime  @db.Timestamptz
+  revokedAt  DateTime? @db.Timestamptz
+  user       User      @relation(fields: [userId], references: [id])
+  @@index([userId, familyId, revokedAt])
+}
+
+model EmailVerification {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  purpose    String    @default("VERIFY")
+  tokenHash  String    @unique
+  expiresAt  DateTime  @db.Timestamptz
+  usedAt     DateTime? @db.Timestamptz
+  user       User      @relation(fields: [userId], references: [id])
+}
+
+model WorkerProfile {
+  userId       String @id @db.Uuid
+  summary      String
+  experience   String
+  availability String
+  privatePhone String?
+  user         User   @relation(fields: [userId], references: [id])
+}
+
+model ContractorProfile {
+  userId        String @id @db.Uuid
+  type          Role
+  publicName    String
+  user          User   @relation(fields: [userId], references: [id])
+}
+
+model ProviderProfile {
+  id                 String            @id @default(uuid()) @db.Uuid
+  userId             String            @unique @db.Uuid
+  displayName        String
+  bio                String
+  availability       String
+  qualifications     String
+  indicativePrice    String?
+  phone              String?
+  publicContactOptIn Boolean           @default(false)
+  status             PublicationStatus @default(DRAFT)
+  publishedAt        DateTime?         @db.Timestamptz
+  submittedAt        DateTime?         @db.Timestamptz
+  updatedAt          DateTime          @updatedAt @db.Timestamptz
+  user               User             @relation(fields: [userId], references: [id])
+  categories         ProviderCategory[]
+  areas              ProviderArea[]
+  requests           ServiceRequest[]
+  reports            Report[]
+  moderation         ModerationAction[]
+  media              Media[]
+  searchVector       Unsupported("tsvector")?
+  @@index([status, publishedAt])
+  @@index([searchVector], type: Gin, map: "Provider_search_gin")
+}
+
+model Category {
+  id            String             @id @default(uuid()) @db.Uuid
+  name          String
+  slug          String             @unique
+  active        Boolean            @default(true)
+  opportunities Opportunity[]
+  providers     ProviderCategory[]
+  alerts        CategoryAlert[]
+}
+
+model Neighborhood {
+  id            String           @id @default(uuid()) @db.Uuid
+  name          String           @unique
+  locality      String           @default("Nova Andradina")
+  active        Boolean          @default(true)
+  opportunities Opportunity[]
+  providers     ProviderArea[]
+  requests      ServiceRequest[]
+}
+
+model ProviderCategory {
+  providerId String          @db.Uuid
+  categoryId String          @db.Uuid
+  provider   ProviderProfile @relation(fields: [providerId], references: [id])
+  category   Category        @relation(fields: [categoryId], references: [id])
+  @@id([providerId, categoryId])
+  @@index([categoryId])
+}
+
+model ProviderArea {
+  providerId     String          @db.Uuid
+  neighborhoodId String          @db.Uuid
+  provider       ProviderProfile @relation(fields: [providerId], references: [id])
+  neighborhood   Neighborhood    @relation(fields: [neighborhoodId], references: [id])
+  @@id([providerId, neighborhoodId])
+  @@index([neighborhoodId])
+}
+
+model Opportunity {
+  id                  String              @id @default(uuid()) @db.Uuid
+  authorId            String              @db.Uuid
+  categoryId          String              @db.Uuid
+  neighborhoodId      String              @db.Uuid
+  type                OpportunityType
+  contractType        String?
+  title               String
+  description         String
+  requirements        String?
+  schedule            String?
+  benefits            String?
+  payMin              Decimal?            @db.Decimal(10, 2)
+  payMax              Decimal?            @db.Decimal(10, 2)
+  payUnit             PayUnit?
+  payDisclosure       PayDisclosure
+  positions           Int                 @default(1)
+  startAt             DateTime?           @db.Timestamptz
+  endAt               DateTime?           @db.Timestamptz
+  expiresAt           DateTime            @db.Timestamptz
+  applicationChannel  ApplicationChannel @default(INTERNAL)
+  sourceUrl           String?
+  sourceName          String?
+  sourcePublishedAt   DateTime?           @db.Timestamptz
+  status              PublicationStatus   @default(DRAFT)
+  publishedAt         DateTime?           @db.Timestamptz
+  submittedAt         DateTime?           @db.Timestamptz
+  remindedAt          DateTime?           @db.Timestamptz
+  createdAt           DateTime            @default(now()) @db.Timestamptz
+  updatedAt           DateTime            @updatedAt @db.Timestamptz
+  author              User                @relation(fields: [authorId], references: [id])
+  category            Category            @relation(fields: [categoryId], references: [id])
+  neighborhood        Neighborhood        @relation(fields: [neighborhoodId], references: [id])
+  applications        Application[]
+  reports             Report[]
+  moderation          ModerationAction[]
+  favorites           Favorite[]
+  outcomes            Outcome[]
+  searchVector        Unsupported("tsvector")?
+  @@index([searchVector], type: Gin, map: "Opportunity_search_gin")
+  @@index([status, type, publishedAt])
+  @@index([categoryId, neighborhoodId])
+  @@index([status, expiresAt])
+  @@index([authorId])
+}
+
+model Application {
+  id            String            @id @default(uuid()) @db.Uuid
+  opportunityId String            @db.Uuid
+  workerId      String            @db.Uuid
+  introduction  String
+  shareContact  Boolean           @default(false)
+  status        ApplicationStatus @default(SUBMITTED)
+  createdAt     DateTime          @default(now()) @db.Timestamptz
+  updatedAt     DateTime          @updatedAt @db.Timestamptz
+  opportunity   Opportunity       @relation(fields: [opportunityId], references: [id])
+  worker        User              @relation(fields: [workerId], references: [id])
+  outcomes      Outcome[]
+  @@unique([opportunityId, workerId])
+  @@unique([id, opportunityId])
+  @@index([opportunityId, status])
+  @@index([workerId, createdAt])
+}
+
+model ServiceRequest {
+  id              String          @id @default(uuid()) @db.Uuid
+  requesterId     String          @db.Uuid
+  providerId      String          @db.Uuid
+  neighborhoodId  String          @db.Uuid
+  description     String
+  preferredDate   DateTime?       @db.Timestamptz
+  requesterPhone  String
+  acceptedPhone   String?
+  status          RequestStatus   @default(PENDING)
+  createdAt       DateTime        @default(now()) @db.Timestamptz
+  updatedAt       DateTime        @updatedAt @db.Timestamptz
+  requester       User            @relation(fields: [requesterId], references: [id])
+  provider        ProviderProfile @relation(fields: [providerId], references: [id])
+  neighborhood    Neighborhood    @relation(fields: [neighborhoodId], references: [id])
+  outcomes        Outcome[]
+  @@index([providerId, status])
+  @@index([requesterId])
+}
+
+model Outcome {
+  id               String          @id @default(uuid()) @db.Uuid
+  opportunityId    String?         @db.Uuid
+  serviceRequestId String?         @db.Uuid
+  applicationId    String?         @db.Uuid
+  reporterId       String          @db.Uuid
+  result           Boolean
+  createdAt        DateTime        @default(now()) @db.Timestamptz
+  opportunity      Opportunity?    @relation(fields: [opportunityId], references: [id])
+  serviceRequest   ServiceRequest? @relation(fields: [serviceRequestId], references: [id])
+  application      Application?    @relation(fields: [applicationId, opportunityId], references: [id, opportunityId])
+  reporter         User            @relation(fields: [reporterId], references: [id])
+  @@unique([applicationId, reporterId])
+  @@unique([serviceRequestId, reporterId])
+}
+
+model Favorite {
+  userId        String      @db.Uuid
+  opportunityId String      @db.Uuid
+  createdAt     DateTime    @default(now()) @db.Timestamptz
+  user          User        @relation(fields: [userId], references: [id])
+  opportunity   Opportunity @relation(fields: [opportunityId], references: [id])
+  @@id([userId, opportunityId])
+}
+
+model CategoryAlert {
+  userId     String   @db.Uuid
+  categoryId String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id])
+  category   Category @relation(fields: [categoryId], references: [id])
+  @@id([userId, categoryId])
+}
+
+model Report {
+  id            String           @id @default(uuid()) @db.Uuid
+  reporterId    String           @db.Uuid
+  opportunityId String?          @db.Uuid
+  providerId    String?          @db.Uuid
+  reason        String
+  description   String
+  status        String           @default("OPEN")
+  resolution    String?
+  createdAt     DateTime         @default(now()) @db.Timestamptz
+  reporter      User             @relation(fields: [reporterId], references: [id])
+  opportunity   Opportunity?     @relation(fields: [opportunityId], references: [id])
+  provider      ProviderProfile? @relation(fields: [providerId], references: [id])
+  evidence      Media[]
+  moderation    ModerationAction[]
+  @@index([status, createdAt])
+}
+
+model Media {
+  id          String           @id @default(uuid()) @db.Uuid
+  ownerId     String           @db.Uuid
+  providerId  String?          @db.Uuid
+  reportId    String?          @db.Uuid
+  objectKey   String           @unique
+  mimeType    String?
+  size        Int?
+  purpose     String
+  status      String           @default("PENDING")
+  createdAt   DateTime         @default(now()) @db.Timestamptz
+  owner       User             @relation(fields: [ownerId], references: [id])
+  provider    ProviderProfile? @relation(fields: [providerId], references: [id])
+  report      Report?          @relation(fields: [reportId], references: [id])
+  @@index([ownerId, createdAt])
+}
+
+model ModerationAction {
+  id            String           @id @default(uuid()) @db.Uuid
+  actorId       String           @db.Uuid
+  opportunityId String?          @db.Uuid
+  providerId    String?          @db.Uuid
+  reportId      String?          @db.Uuid
+  action        String
+  reason        String
+  createdAt     DateTime         @default(now()) @db.Timestamptz
+  actor         User             @relation(fields: [actorId], references: [id])
+  opportunity   Opportunity?     @relation(fields: [opportunityId], references: [id])
+  provider      ProviderProfile? @relation(fields: [providerId], references: [id])
+  report        Report?          @relation(fields: [reportId], references: [id])
+  @@index([opportunityId, createdAt])
+  @@index([providerId, createdAt])
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  type      String
+  title     String
+  path      String
+  entityId  String?   @db.Uuid
+  readAt    DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+  user      User      @relation(fields: [userId], references: [id])
+  @@index([userId, readAt, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String   @db.Uuid
+  action     String
+  entityType String
+  entityId   String   @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  actor      User     @relation(fields: [actorId], references: [id])
+}
+
+model PrivacyRequest {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  type       String
+  details    String?
+  status     String    @default("OPEN")
+  resolution String?
+  createdAt  DateTime  @default(now()) @db.Timestamptz
+  user       User      @relation(fields: [userId], references: [id])
+  @@index([status, createdAt])
+}
+
+model Activity {
+  userId String @db.Uuid
+  day    DateTime @db.Date
+  user   User @relation(fields: [userId], references: [id])
+  @@id([userId, day])
+  @@index([day])
+}
+
+
