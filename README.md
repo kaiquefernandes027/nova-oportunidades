@@ -15,7 +15,7 @@ Portal comunitário de vagas, bicos e serviços em Nova Andradina, MS. Moradores
 
 ## Execute localmente
 
-Você precisa de Git, Node.js 24 com npm e Docker com o plugin `docker compose`. O Docker inicia o PostgreSQL 18. A API e a interface rodam na sua máquina.
+Você precisa de Git, Node.js 24 com npm e Docker com o plugin `docker compose`. O Docker inicia o PostgreSQL 18. A API e a interface rodam na sua máquina. O Vite usa WebAssembly SIMD para compilar o frontend. Se aparecer `Wasm SIMD unsupported`, execute o build em uma máquina com suporte a WebAssembly SIMD.
 
 ```bash
 git clone https://github.com/kaiquefernandes027/nova-oportunidades.git
